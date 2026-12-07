@@ -116,3 +116,22 @@ future enhancement. A non-ok sender result never claims success.
 
 References: [SES SendEmail](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html),
 [SES domain authentication](https://docs.aws.amazon.com/ses/latest/dg/creating-identities.html).
+
+## Per-child delivery weekdays
+
+Migration `0009_report_weekdays.sql` adds an organizer-managed delivery policy.
+A child without policy rows retains the existing weekday delivery schedule.
+When policy rows exist, only the listed weekdays can acquire a delivery claim
+(Sunday 0 through Saturday 6; Wednesday 3). The key includes both family and
+child, so changing one child's schedule does not affect siblings or other families.
+
+The database trigger gates the INSERT/UPSERT used by both Worker delivery and
+SES-pull. It evaluates the existing Seattle-local `check_date`, independent of
+UTC offsets and daylight saving changes, and leaves delivery history intact.
+Collection and onboarding schedules remain independent. Closure exclusions,
+recipient settings, and one-report-per-date deduplication still apply.
+
+Policy changes are currently organizer-managed; the recipient editor's generic
+weekday text does not yet display these overrides. No school credentials or
+recipient addresses belong in a migration. Set private family/child mappings only
+in the deployed database. An empty recipient list still disables delivery.
