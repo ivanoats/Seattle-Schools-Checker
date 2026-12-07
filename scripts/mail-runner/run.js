@@ -1,3 +1,4 @@
+import { operationalLog } from '../../src/core/operational-log.js';
 import { pathToFileURL } from 'node:url';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { discoveryEndpoint } from '../source-runner/discover.js';
@@ -61,6 +62,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
     const result=await runHostedMail({origin:process.env.DISCOVERY_APP_ORIGIN,token:process.env.SOURCE_DISCOVERY_TOKEN,client});
     process.stdout.write(`${JSON.stringify(result)}\n`);
+    operationalLog('email_runner', { outcome: result.status === 'idle' ? 'idle' : ['sent','recorded'].includes(result.status) ? 'ok' : 'attention' }, line => process.stderr.write(`${line}\n`));
     if (!['idle','sent'].includes(result.status)) process.exitCode=1;
   } finally {client.destroy();}
 }
