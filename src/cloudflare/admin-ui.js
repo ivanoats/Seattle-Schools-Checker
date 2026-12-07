@@ -63,6 +63,9 @@ export function adminClient() {
       ? 'Your sign-in has expired. Sign in again to open administration.'
       : 'Administrator access is required. A family account does not grant access to this dashboard.';
   }
+  function reportFailure() {
+    byId('admin-status').textContent = 'Administration is unavailable. Please refresh.';
+  }
   async function api(path) {
     const response = await fetch(`/api/admin/${path}`, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
     if (response.status === 401 || response.status === 403) { deny(response.status); throw new Error('access_denied'); }
@@ -173,7 +176,7 @@ export function adminClient() {
       view.section.hidden = key !== kind;
       if (key === kind) view.button.setAttribute('aria-current', 'page'); else view.button.removeAttribute('aria-current');
     }
-    if (!states.get(kind).loaded) void load(kind);
+    if (!states.get(kind).loaded) load(kind).catch(reportFailure);
   }
   function setFamily(value) {
     familyId = value || ''; byId('family-filter').hidden = !familyId || active === 'audit';
@@ -181,7 +184,7 @@ export function adminClient() {
     for (const view of states.values()) {
       view.version++; view.loaded = false; view.offset = 0; view.nextOffset = null; view.records.replaceChildren(); view.page.textContent = ''; view.status.textContent = '';
     }
-    void load(active);
+    load(active).catch(reportFailure);
   }
   function setup() {
     for (const [key, label] of Object.entries(labels)) {
@@ -197,9 +200,9 @@ export function adminClient() {
       const page = textNode('span', '', pager); const next = textNode('button', 'Next', pager); next.type = 'button'; next.disabled = true;
       const view = { section, button, refresh, status, records, previous, next, page, version: 0, offset: 0, nextOffset: null, loaded: false }; states.set(key, view);
       button.addEventListener('click', () => select(key)); refresh.addEventListener('click', () => load(key, view.offset));
-      previous.addEventListener('click', () => load(key, Math.max(0, view.offset - 25))); next.addEventListener('click', () => { if (view.nextOffset !== null) void load(key, view.nextOffset); });
+      previous.addEventListener('click', () => load(key, Math.max(0, view.offset - 25))); next.addEventListener('click', () => { if (view.nextOffset !== null) load(key, view.nextOffset).catch(reportFailure); });
     }
-    byId('clear-filter').addEventListener('click', () => setFamily('')); byId('refresh-all').addEventListener('click', () => { void overview(); });
+    byId('clear-filter').addEventListener('click', () => setFamily('')); byId('refresh-all').addEventListener('click', () => { overview().catch(reportFailure); });
   }
   async function start() {
     setup();
@@ -213,5 +216,5 @@ export function adminClient() {
       if (error.message !== 'access_denied') byId('admin-status').textContent = 'Administration is unavailable. Check your sign-in and try refreshing.';
     }
   }
-  void start();
+  start().catch(reportFailure);
 }
