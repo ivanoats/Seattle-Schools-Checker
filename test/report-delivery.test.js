@@ -272,3 +272,73 @@ test('SES asynchronous storage failures return a sanitized unavailable response'
   assert.equal(response.status,503);
   assert.deepEqual(await response.json(),{status:'email_runner_unavailable'});
 });
+
+test('child-specific Wednesday schedule gates mail and SES claims without affecting siblings', async () => {
+  for (const claimOnly of [false, true]) {
+    const env = await environment();
+    env.sqlite.prepare('INSERT INTO pilot_report_weekdays VALUES (?,?,?)').run('one', 'first', 3);
+    // Wednesday evening Seattle: a valid claim is allowed.
+    const wed = await runReportDelivery(env, now + 1000, { claimOnly });
+    if (claimOnly) assert.equal(wed.status, 'claimed');
+    else assert.equal(env.sent.length, 4);
+    // Exercise the real next-day sender/claim path after the readiness window.
+    env.sent.length = 0;
+    const thu = await runReportDelivery(env, now + 25 * 3600000, { claimOnly });
+    if (claimOnly) {
+      assert.equal(thu.status, 'claimed');
+      assert.notEqual(`${thu.job.familyId}/${thu.job.childId}`, 'one/first');
+    } else {
+      assert.equal(env.sent.length, 3);
+      assert.ok(env.sent.every(message => !message.bcc.includes('one-first@example.com')));
+    }
+    env.sqlite.prepare("DELETE FROM pilot_report_deliveries WHERE check_date='2026-11-19'").run();
+    // Next local day: only the configured child's insert/upsert is blocked.
+    const date = '2026-11-19';
+    const insert = env.sqlite.prepare(`INSERT INTO pilot_report_deliveries
+      (family_id,child_id,check_date,recipient_revision,state,cutoff,updated_at)
+      VALUES (?, ?, ?, 'revision', 'sending', ?, ?) RETURNING child_id`);
+    assert.ok(!insert.get('one', 'first', date, iso(now), iso(now)));
+    assert.equal(insert.get('one', 'second', date, iso(now), iso(now)).child_id, 'second');
+    assert.equal(insert.get('two', 'first', date, iso(now), iso(now)).child_id, 'first');
+  }
+});
+
+test('Wednesday delivery policy uses Seattle check_date across daylight saving time', async () => {
+  const env = await environment();
+  env.sqlite.prepare('INSERT INTO pilot_report_weekdays VALUES (?,?,?)').run('one', 'first', 3);
+  const insert = env.sqlite.prepare(`INSERT INTO pilot_report_deliveries
+    (family_id,child_id,check_date,recipient_revision,state,cutoff,updated_at)
+    VALUES ('one','first',?,'revision','sending',?,?) RETURNING check_date`);
+  for (const date of ['2027-03-10', '2027-03-17', '2027-11-03', '2027-11-10']) {
+    assert.equal(insert.get(date, iso(now), iso(now)).check_date, date);
+  }
+  for (const date of ['2027-03-11', '2027-11-04']) {
+    assert.ok(!insert.get(date, iso(now), iso(now)));
+  }
+});
+
+test('ten weekday-ineligible children cannot starve eligible Worker or SES deliveries', async () => {
+  for (const claimOnly of [false, true]) {
+    const env = await environment();
+    for (let index = 0; index < 10; index++) {
+      const id = `aaa-blocked-${index}`;
+      env.sqlite.prepare('INSERT INTO pilot_children VALUES (?,?,?)').run('one', id, id);
+      env.sqlite.prepare('INSERT INTO pilot_report_recipients VALUES (?,?,?,?,?)')
+        .run('one', id, JSON.stringify(['blocked@example.com']), 'revision', iso(now));
+      env.sqlite.prepare('INSERT INTO pilot_child_providers VALUES (?,?,?,?,?,?,?)')
+        .run('one', id, 'source', 'one-source', 'revision', id, '{}');
+      // Today is Wednesday; each earlier candidate permits Thursday only.
+      env.sqlite.prepare('INSERT INTO pilot_report_weekdays VALUES (?,?,?)').run('one', id, 4);
+    }
+    const result = await runReportDelivery(env, now + 1000, { claimOnly });
+    if (claimOnly) {
+      assert.equal(result.status, 'claimed');
+      assert.equal(result.job.familyId, 'one');
+      assert.equal(result.job.childId, 'first');
+    } else {
+      assert.equal(env.sent.length, 4);
+      assert.ok(env.sent.every(message => !message.bcc.includes('blocked@example.com')));
+    }
+    assert.ok(deliveries(env).every(row => !row.child_id.startsWith('aaa-blocked-')));
+  }
+});
