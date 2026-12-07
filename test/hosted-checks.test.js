@@ -7,6 +7,8 @@ import { enqueueHostedChecks, claimHostedCheck, completeHostedCheck, handleHoste
 import { dailyCheckSlot, skippedCheckDates, checkDayWindow } from '../src/cloudflare/check-schedule.js';
 import { disconnectConnection, submitConnection, claimDiscovery } from '../src/cloudflare/connections.js';
 import { runHostedSource } from '../scripts/source-runner/hosted.js';
+import { runSchoologyDiscovery } from '../src/cloudflare/schoology-discovery.js';
+import { observeSchedule } from '../src/cloudflare/worker.js';
 import { runHostedSchedule } from '../src/cloudflare/hosted-schedule.js';
 
 const now = Date.parse('2026-11-19T01:00:00Z'); // Wednesday 5 p.m. Seattle.
@@ -260,4 +262,41 @@ test('attempt-day boundaries include the 23- and 25-hour Seattle days', () => {
   const autumn = checkDayWindow(Date.parse('2026-11-01T18:00:00Z'));
   assert.equal(Date.parse(spring.end) - Date.parse(spring.start), 23 * 3600000);
   assert.equal(Date.parse(autumn.end) - Date.parse(autumn.start), 25 * 3600000);
+});
+
+
+test('scheduled discovery preserves failure and stale states with checks enabled or disabled', async () => {
+  for (const enabled of ['true', 'false']) {
+    for (const status of ['discovery_failed', 'stale_job', 'recorded']) {
+      const env = await environment(); env.HOSTED_CHECKS_ENABLED = enabled;
+      const result = await runHostedSchedule(env, { discover: () => Promise.resolve({ status }) });
+      assert.deepEqual(result, { status });
+    }
+  }
+});
+
+test('rejected Schoology discovery is recorded as attention, not successful operational completion', async () => {
+  const env = await environment();
+  await submitConnection(env, { family_id: 'one' }, 'schoology', { username: 'parent@example.com', password: 'synthetic' }, Date.now());
+  const result = await runSchoologyDiscovery(env, { discoverAccount: () => Promise.resolve({ status: 'attention', reason: 'schoology_credentials_rejected' }) });
+  assert.deepEqual(result, { status: 'discovery_failed' });
+  assert.equal(env.sqlite.prepare("SELECT status FROM pilot_connections WHERE id='one-schoology'").get().status, 'attention');
+});
+
+test('scheduled logs classify failed or stale work as attention and sanitize thrown errors', async () => {
+  const logs = []; const original = console.log;
+  console.log = line => logs.push(JSON.parse(line));
+  try {
+    for (const status of ['discovery_failed', 'stale_job', 'check_failed', 'unexpected_state']) {
+      await observeSchedule({}, () => Promise.resolve({ status }));
+      assert.equal(logs.at(-1).outcome, 'attention');
+    }
+    for (const [status, outcome] of [['idle','idle'], ['recorded','ok']]) {
+      await observeSchedule({}, () => Promise.resolve({ status }));
+      assert.equal(logs.at(-1).outcome, outcome);
+    }
+    await assert.rejects(observeSchedule({}, () => Promise.reject(new Error('SENSITIVE_FAILURE'))), /hosted_schedule_unavailable/);
+    assert.equal(logs.at(-1).outcome, 'error');
+    assert.doesNotMatch(JSON.stringify(logs), /SENSITIVE_FAILURE/);
+  } finally { console.log = original; }
 });

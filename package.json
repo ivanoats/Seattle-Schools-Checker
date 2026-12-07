@@ -1,7 +1,7 @@
 {
   "name": "seattle-schools-checker",
   "version": "0.0.1",
-  "description": "Checks Seattle Public Schools’ The Source and Schoology for progress reports",
+  "description": "Checks Seattle Public Schools\u2019 The Source and Schoology for progress reports",
   "license": "ISC",
   "type": "module",
   "main": "src/worker.js",
@@ -12,7 +12,8 @@
     "test:pilot-ui": "node scripts/check-pilot-ui.js",
     "test:connections-ui": "node scripts/check-connections-ui.js",
     "check": "node --check src/auth.js && node --check src/source.js && node --check src/glucose.js && node --check src/schoology.js && node --check src/worker.js && node --check src/core/children.js && node --check src/core/observations.js && node --check src/core/family-report.js && node --check src/report-cli.js && node --check src/cloudflare/ingest.js && node --check src/cloudflare/worker.js && node --check scripts/source-runner/policy.js && node --check scripts/source-runner/run.js",
-    "test:recipients-ui": "node scripts/check-recipients-ui.js"
+    "test:recipients-ui": "node scripts/check-recipients-ui.js",
+    "test:admin-ui": "node scripts/check-admin-ui.js"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "3.1172.0",

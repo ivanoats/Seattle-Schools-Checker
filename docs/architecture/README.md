@@ -1,12 +1,14 @@
 # Seattle Source checker architecture
 
-See [web pilot status](web-pilot-status.md) for the implemented invitation,
-membership and dashboard slice and the remaining hosted onboarding work.
+See [web pilot status](web-pilot-status.md) for the invitation, membership and
+dashboard implementation history.
 
 The checker reads school records through existing parent accounts and turns
-changes into a weekday update and a Friday family report. The current system
-runs on a Mac. The proposed web app works on phones and computers and
-supports multiple children and separate family accounts.
+changes into private reports. The hosted pilot runs Source on AWS Oregon and
+Schoology on Cloudflare Browser Run, with a phone/browser dashboard, multiple
+children and separate family accounts. Collection and email delivery schedules
+are separate; see the delivery policy and operational runbooks below. Earlier
+architecture documents retain the history of the local implementation.
 
 - [Current architecture and C4 views](current.md)
 - [Architecture description language (ADL)](system.adl.json)
@@ -23,3 +25,5 @@ accepted scope from proposed implementation choices.
 - [Recurring hosted school checks](recurring-hosted-checks.md): weekday scheduling, confirmed children, isolated runners and retained observations.
 
 - [Per-child report recipients](report-recipients.md): private editable email lists and the current delivery limitation.
+
+- [Read-only admin operations](admin-operations.md): explicit grants, metadata views, audit and structured logging.

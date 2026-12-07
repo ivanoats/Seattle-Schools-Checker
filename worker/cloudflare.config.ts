@@ -11,6 +11,8 @@ export default defineConfig({
     triggers: [triggers.scheduled({ schedule: '* * * * *' })],
     workersDev: true,
     previewUrls: false,
+    observability: { enabled: true, headSamplingRate: 1, redactQueryString: true,
+      logs: { enabled: true, invocationLogs: false, persist: true } },
     env: {
       DB: bindings.d1({ id: '341c959f-14b7-4b1e-82bd-afd8adc9979a', name }),
       // Opaque identifiers for the pilot household. Kept out of the repository.
@@ -24,6 +26,8 @@ export default defineConfig({
       ACCESS_AUD: bindings.secret(),
       APP_ORIGIN: bindings.secret(),
       PILOT_ADMIN_TOKEN: bindings.secret(),
+      // Separate human admin grant; the bearer invite token never grants reads.
+      ADMIN_ENABLED: bindings.secret(),
       CONNECTION_KEY: bindings.secret(),
       SOURCE_DISCOVERY_TOKEN: bindings.secret(),
       SCHOOLOGY_DISCOVERY_TOKEN: bindings.secret(),

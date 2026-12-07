@@ -1,15 +1,16 @@
 import { enqueueHostedChecks, claimHostedCheck, completeHostedCheck } from './hosted-checks.js';
 import { runSchoologyDiscovery } from './schoology-discovery.js';
 import { runReportDelivery } from './report-delivery.js';
+import { operationalLog } from '../core/operational-log.js';
 import { collectAccount } from '../collect-account.js';
 
 // Called only by scheduled invocations. Parent sessions are never shared between jobs.
 export async function runHostedSchedule(env, dependencies = {}) {
-  try { await runReportDelivery(env); } catch { console.error('report_delivery_unavailable'); }
+  try { await runReportDelivery(env); } catch { operationalLog('email_runner', { outcome: 'error' }); }
   const discovery = await (dependencies.discover ?? runSchoologyDiscovery)(env, dependencies);
   if (env.HOSTED_CHECKS_ENABLED !== 'true') return discovery;
   await enqueueHostedChecks(env);
-  if (discovery.status !== 'idle') return { status: 'discovery_processed' };
+  if (discovery.status !== 'idle') return discovery;
   const job = await claimHostedCheck(env, 'schoology');
   if (!job) return { status: 'idle' };
   try {

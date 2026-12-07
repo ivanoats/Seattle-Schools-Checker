@@ -13,9 +13,10 @@ export async function runSchoologyDiscovery(env, dependencies = {}) {
       const { launch: openBrowser } = await import('@cloudflare/playwright');
       return openBrowser(env.BROWSER);
     });
-    const output = await discoverAccount('schoology', job.credentials, launch);
+    const output = await (dependencies.discoverAccount ?? discoverAccount)('schoology', job.credentials, launch);
     const accepted = await completeDiscovery(env, 'schoology', job.id, job.lease, output);
-    return { status: accepted ? 'recorded' : 'stale_job' };
+    if (!accepted) return { status: 'stale_job' };
+    return { status: output.status === 'ok' ? 'recorded' : 'discovery_failed' };
   } catch { return { status: 'discovery_failed' }; }
   finally { if (job?.credentials) { job.credentials.username = ''; job.credentials.password = ''; } }
 }
