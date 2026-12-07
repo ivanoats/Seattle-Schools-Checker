@@ -297,7 +297,7 @@ test('child-specific Wednesday schedule gates mail and SES claims without affect
     const insert = env.sqlite.prepare(`INSERT INTO pilot_report_deliveries
       (family_id,child_id,check_date,recipient_revision,state,cutoff,updated_at)
       VALUES (?, ?, ?, 'revision', 'sending', ?, ?) RETURNING child_id`);
-    assert.equal(insert.get('one', 'first', date, iso(now), iso(now)), undefined);
+    assert.ok(!insert.get('one', 'first', date, iso(now), iso(now)));
     assert.equal(insert.get('one', 'second', date, iso(now), iso(now)).child_id, 'second');
     assert.equal(insert.get('two', 'first', date, iso(now), iso(now)).child_id, 'first');
   }
@@ -313,6 +313,32 @@ test('Wednesday delivery policy uses Seattle check_date across daylight saving t
     assert.equal(insert.get(date, iso(now), iso(now)).check_date, date);
   }
   for (const date of ['2027-03-11', '2027-11-04']) {
-    assert.equal(insert.get(date, iso(now), iso(now)), undefined);
+    assert.ok(!insert.get(date, iso(now), iso(now)));
+  }
+});
+
+test('ten weekday-ineligible children cannot starve eligible Worker or SES deliveries', async () => {
+  for (const claimOnly of [false, true]) {
+    const env = await environment();
+    for (let index = 0; index < 10; index++) {
+      const id = `aaa-blocked-${index}`;
+      env.sqlite.prepare('INSERT INTO pilot_children VALUES (?,?,?)').run('one', id, id);
+      env.sqlite.prepare('INSERT INTO pilot_report_recipients VALUES (?,?,?,?,?)')
+        .run('one', id, JSON.stringify(['blocked@example.com']), 'revision', iso(now));
+      env.sqlite.prepare('INSERT INTO pilot_child_providers VALUES (?,?,?,?,?,?,?)')
+        .run('one', id, 'source', 'one-source', 'revision', id, '{}');
+      // Today is Wednesday; each earlier candidate permits Thursday only.
+      env.sqlite.prepare('INSERT INTO pilot_report_weekdays VALUES (?,?,?)').run('one', id, 4);
+    }
+    const result = await runReportDelivery(env, now + 1000, { claimOnly });
+    if (claimOnly) {
+      assert.equal(result.status, 'claimed');
+      assert.equal(result.job.familyId, 'one');
+      assert.equal(result.job.childId, 'first');
+    } else {
+      assert.equal(env.sent.length, 4);
+      assert.ok(env.sent.every(message => !message.bcc.includes('blocked@example.com')));
+    }
+    assert.ok(deliveries(env).every(row => !row.child_id.startsWith('aaa-blocked-')));
   }
 });

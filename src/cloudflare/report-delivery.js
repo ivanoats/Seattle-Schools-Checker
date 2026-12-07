@@ -157,10 +157,13 @@ export async function runReportDelivery(env, now = Date.now(), { claimOnly = fal
     JOIN pilot_report_recipients r ON r.family_id=k.family_id AND r.child_id=k.id
     WHERE f.revoked_at IS NULL AND json_array_length(r.recipients)>0
       AND EXISTS (SELECT 1 FROM pilot_child_providers p WHERE p.family_id=k.family_id AND p.child_id=k.id)
+      AND (NOT EXISTS (SELECT 1 FROM pilot_report_weekdays w WHERE w.family_id=k.family_id AND w.child_id=k.id)
+        OR EXISTS (SELECT 1 FROM pilot_report_weekdays w WHERE w.family_id=k.family_id AND w.child_id=k.id
+          AND w.weekday=CAST(strftime('%w',?) AS INTEGER)))
       AND NOT EXISTS (SELECT 1 FROM pilot_report_deliveries d WHERE d.family_id=k.family_id AND d.child_id=k.id AND d.check_date=?
         AND (d.state NOT IN ('retry','waiting') OR (d.state='retry' AND d.next_attempt_at>?)))
     ORDER BY COALESCE((SELECT d.updated_at FROM pilot_report_deliveries d WHERE d.family_id=k.family_id
-      AND d.child_id=k.id AND d.check_date=?),''),k.family_id,k.id LIMIT 10`).bind(date, iso(now), date));
+      AND d.child_id=k.id AND d.check_date=?),''),k.family_id,k.id LIMIT 10`).bind(date, date, iso(now), date));
   const outcomes = {};
   // Bound readiness queries AND sends. Persisted waiting timestamps rotate
   // unsent children fairly, rather than repeatedly scanning the same first ten.

@@ -125,8 +125,10 @@ When policy rows exist, only the listed weekdays can acquire a delivery claim
 (Sunday 0 through Saturday 6; Wednesday 3). The key includes both family and
 child, so changing one child's schedule does not affect siblings or other families.
 
-The database trigger gates the INSERT/UPSERT used by both Worker delivery and
-SES-pull. It evaluates the existing Seattle-local `check_date`, independent of
+The candidate query filters ineligible weekdays before its ten-child limit so
+blocked children cannot starve eligible reports. The database trigger also gates
+the INSERT/UPSERT used by both Worker delivery and SES-pull as an atomic guard.
+Both evaluate the existing Seattle-local `check_date`, independent of
 UTC offsets and daylight saving changes, and leaves delivery history intact.
 Collection and onboarding schedules remain independent. Closure exclusions,
 recipient settings, and one-report-per-date deduplication still apply.
