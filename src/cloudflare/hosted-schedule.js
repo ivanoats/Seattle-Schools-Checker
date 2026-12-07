@@ -10,7 +10,7 @@ export async function runHostedSchedule(env, dependencies = {}) {
   const discovery = await (dependencies.discover ?? runSchoologyDiscovery)(env, dependencies);
   if (env.HOSTED_CHECKS_ENABLED !== 'true') return discovery;
   await enqueueHostedChecks(env);
-  if (discovery.status !== 'idle') return { status: 'discovery_processed' };
+  if (discovery.status !== 'idle') return discovery;
   const job = await claimHostedCheck(env, 'schoology');
   if (!job) return { status: 'idle' };
   try {

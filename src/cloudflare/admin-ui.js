@@ -64,46 +64,57 @@ export function adminClient() {
       : 'Administrator access is required. A family account does not grant access to this dashboard.';
   }
   async function api(path) {
-    const response = await fetch(`/api/admin/${path}`, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+    const response = await fetch(`/api/admin/${path}`, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
     if (response.status === 401 || response.status === 403) { deny(response.status); throw new Error('access_denied'); }
     if (!response.ok) throw new Error('read_unavailable');
     return response.json();
   }
   function badge(value, parent) {
-    const type = ['ok', 'ready', 'sent', 'active'].includes(value) ? 'success'
-      : ['failed', 'unavailable', 'unknown'].includes(value) ? 'failure'
-      : ['attention', 'waiting', 'retry', 'queued', 'running', 'discovering'].includes(value) ? 'attention' : '';
+    let type = '';
+    if (['ok', 'ready', 'sent', 'active'].includes(value)) type = 'success';
+    else if (['failed', 'unavailable', 'unknown'].includes(value)) type = 'failure';
+    else if (['attention', 'waiting', 'retry', 'queued', 'running', 'discovering'].includes(value)) type = 'attention';
     textNode('span', value === 'sent' ? 'SES accepted' : words(value), parent, `badge ${type}`);
   }
   function field(parent, label, value, mono = false) {
     const holder = textNode('div', '', parent, 'field'); textNode('dt', label, holder);
     textNode('dd', value ?? 'Not available', holder, mono ? 'mono' : '');
   }
-  function record(kind, item, parent) {
-    const card = textNode('article', '', parent, 'record');
-    const head = textNode('div', '', card, 'record-head');
-    textNode('h3', kind === 'users' ? item.email : kind === 'connections' ? (item.provider === 'source' ? 'The Source' : 'Schoology')
-      : kind === 'audit' ? words(item.action) : item.childName || 'Child name unavailable', head);
-    badge(kind === 'users' ? (item.revokedAt ? 'revoked' : 'active') : kind === 'audit' ? 'read only' : item.status || item.state, head);
-    const details = textNode('dl', '', card);
-    if (kind !== 'audit') field(details, 'Family', item.familyId, true);
-    if (kind === 'users') {
+  const providerName = item => item.provider === 'source' ? 'The Source' : 'Schoology';
+  const titles = { users: item => item.email, connections: providerName, audit: item => words(item.action) };
+  const statuses = { users: item => item.revokedAt ? 'revoked' : 'active', audit: () => 'read only' };
+  const detailRenderers = {
+    users(item, details, card) {
       field(details, 'Children', item.childCount ?? 'Unknown'); field(details, 'Joined', date(item.createdAt));
       if (item.revokedAt) field(details, 'Revoked', date(item.revokedAt));
       const button = textNode('button', 'View this family', card); button.type = 'button';
       button.addEventListener('click', () => setFamily(item.familyId));
-    } else if (kind === 'connections') {
+    },
+    connections(item, details) {
       field(details, 'Updated', date(item.updatedAt)); field(details, 'Last attempt', date(item.lastAttemptAt));
       field(details, 'Last verified', date(item.lastVerifiedAt)); field(details, 'Reason', words(item.reason)); field(details, 'Connection', item.id, true);
-    } else if (kind === 'checks') {
-      field(details, 'Portal', item.provider === 'source' ? 'The Source' : 'Schoology'); field(details, 'Attempted', date(item.attemptedAt));
+    },
+    checks(item, details) {
+      field(details, 'Portal', providerName(item)); field(details, 'Attempted', date(item.attemptedAt));
       field(details, 'Verified', date(item.observedAt)); field(details, 'Runner', item.runner); field(details, 'Reason', words(item.reason)); field(details, 'Run', item.runId, true);
-    } else if (kind === 'deliveries') {
+    },
+    deliveries(item, details) {
       field(details, 'Report date', item.date); field(details, 'Updated', date(item.updatedAt)); field(details, 'Attempts', item.attempts ?? 'Unknown');
       field(details, 'Reason', words(item.reason)); if (item.messageId) field(details, 'SES message ID', item.messageId, true);
-    } else {
+    },
+    audit(item, details) {
       field(details, 'When', date(item.createdAt)); field(details, 'Request', item.requestId, true); field(details, 'Event', item.id, true);
-    }
+    },
+  };
+  function record(kind, item, parent) {
+    const card = textNode('article', '', parent, 'record');
+    const head = textNode('div', '', card, 'record-head');
+    const title = titles[kind]?.(item) ?? (item.childName || 'Child name unavailable');
+    textNode('h3', title, head);
+    badge(statuses[kind]?.(item) ?? (item.status || item.state), head);
+    const details = textNode('dl', '', card);
+    if (kind !== 'audit') field(details, 'Family', item.familyId, true);
+    detailRenderers[kind](item, details, card);
   }
   async function overview() {
     const version = ++overviewVersion; byId('refresh-all').disabled = true;
@@ -162,7 +173,7 @@ export function adminClient() {
       view.section.hidden = key !== kind;
       if (key === kind) view.button.setAttribute('aria-current', 'page'); else view.button.removeAttribute('aria-current');
     }
-    if (!states.get(kind).loaded) load(kind);
+    if (!states.get(kind).loaded) void load(kind);
   }
   function setFamily(value) {
     familyId = value || ''; byId('family-filter').hidden = !familyId || active === 'audit';
@@ -170,7 +181,7 @@ export function adminClient() {
     for (const view of states.values()) {
       view.version++; view.loaded = false; view.offset = 0; view.nextOffset = null; view.records.replaceChildren(); view.page.textContent = ''; view.status.textContent = '';
     }
-    load(active);
+    void load(active);
   }
   function setup() {
     for (const [key, label] of Object.entries(labels)) {
@@ -186,9 +197,9 @@ export function adminClient() {
       const page = textNode('span', '', pager); const next = textNode('button', 'Next', pager); next.type = 'button'; next.disabled = true;
       const view = { section, button, refresh, status, records, previous, next, page, version: 0, offset: 0, nextOffset: null, loaded: false }; states.set(key, view);
       button.addEventListener('click', () => select(key)); refresh.addEventListener('click', () => load(key, view.offset));
-      previous.addEventListener('click', () => load(key, Math.max(0, view.offset - 25))); next.addEventListener('click', () => { if (view.nextOffset !== null) load(key, view.nextOffset); });
+      previous.addEventListener('click', () => load(key, Math.max(0, view.offset - 25))); next.addEventListener('click', () => { if (view.nextOffset !== null) void load(key, view.nextOffset); });
     }
-    byId('clear-filter').addEventListener('click', () => setFamily('')); byId('refresh-all').addEventListener('click', overview);
+    byId('clear-filter').addEventListener('click', () => setFamily('')); byId('refresh-all').addEventListener('click', () => { void overview(); });
   }
   async function start() {
     setup();
@@ -202,5 +213,5 @@ export function adminClient() {
       if (error.message !== 'access_denied') byId('admin-status').textContent = 'Administration is unavailable. Check your sign-in and try refreshing.';
     }
   }
-  start();
+  void start();
 }

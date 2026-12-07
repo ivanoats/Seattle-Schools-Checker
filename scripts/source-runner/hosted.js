@@ -1,4 +1,4 @@
-import { operationalLog } from '../../src/core/operational-log.js';
+import { operationalLog, runnerOutcome } from '../../src/core/operational-log.js';
 import { pathToFileURL } from 'node:url';
 import { runSourceDiscovery, discoveryEndpoint } from './discover.js';
 import { collectAccount } from '../../src/collect-account.js';
@@ -43,6 +43,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const summary = await runHostedSource({ origin: process.env.DISCOVERY_APP_ORIGIN, token: process.env.SOURCE_DISCOVERY_TOKEN,
     launch: () => chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: process.platform === 'linux', timeout: 20000 }) });
   process.stdout.write(`${JSON.stringify(summary)}\n`);
-  operationalLog('source_runner', { outcome: summary.status === 'idle' ? 'idle' : ['sent','recorded'].includes(summary.status) ? 'ok' : 'attention' }, line => process.stderr.write(`${line}\n`));
+  operationalLog('source_runner', { outcome: runnerOutcome(summary.status) }, line => process.stderr.write(`${line}\n`));
   if (!['idle', 'recorded'].includes(summary.status)) process.exitCode = 1;
 }

@@ -38,7 +38,7 @@ async function overview(env, now) {
 
 async function listing(env, action, pagination) {
   const { limit, offset, familyId } = pagination;
-  let sql; let params;
+  let sql = ''; let params = [];
   if (action === 'audit') {
     sql = 'SELECT id,action,created_at AS createdAt,request_id AS requestId FROM pilot_admin_audit ORDER BY created_at DESC,id LIMIT ? OFFSET ?';
     params = [limit + 1, offset];
@@ -88,15 +88,16 @@ export async function handleAdmin(request, env, options = {}) {
       operationalLog('admin_access', { requestId, outcome: 'denied' }, options.log);
       return reply(403, { status: 'admin_required' });
     }
-    let pagination;
+    let pagination = null;
     try { pagination = page(url); } catch { return reply(400, { status: 'invalid_filter' }); }
     const now = options.now ?? Date.now();
     // Audit must succeed before any cross-family metadata is returned.
-    await env.DB.prepare(`INSERT INTO pilot_admin_audit (id,issuer,subject,action,created_at,request_id) VALUES (?,?,?,?,?,?)`)
+    await env.DB.prepare('INSERT INTO pilot_admin_audit (id,issuer,subject,action,created_at,request_id) VALUES (?,?,?,?,?,?)')
       .bind(crypto.randomUUID(), issuer, identity.subject, action, new Date(now).toISOString(), requestId).run();
     await env.DB.prepare('DELETE FROM pilot_admin_audit WHERE created_at<?').bind(new Date(now - 30 * 86400000).toISOString()).run();
-    const data = action === 'session' ? { readOnly: true }
-      : action === 'overview' ? await overview(env, now) : await listing(env, action, pagination);
+    let data = { readOnly: true };
+    if (action === 'overview') data = await overview(env, now);
+    else if (action !== 'session') data = await listing(env, action, pagination);
     operationalLog('admin_access', { requestId, outcome: 'ok' }, options.log);
     return reply(200, { status: 'ok', asOf: new Date(now).toISOString(), ...data });
   } catch {

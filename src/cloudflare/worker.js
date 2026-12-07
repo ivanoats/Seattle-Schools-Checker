@@ -1,6 +1,6 @@
 import { handleAdmin } from './admin.js';
 import { adminHtml, adminCss, adminClient } from './admin-ui.js';
-import { operationalLog } from '../core/operational-log.js';
+import { operationalLog, runnerOutcome, httpOutcome } from '../core/operational-log.js';
 import { handleSesRunner } from './ses-runner.js';
 import { handleLatestChecks, handleSourceIngest } from './ingest.js';
 import { handlePilot, privateHeaders, readBody } from './pilot.js';
@@ -9,7 +9,7 @@ import { handleDiscoveryRunner } from './connections.js';
 import { runHostedSchedule } from './hosted-schedule.js';
 import { handleHostedRunner } from './hosted-checks.js';
 
-async function route(request, env, requestId) {
+function route(request, env, requestId) {
   const { pathname } = new URL(request.url);
   if (pathname.startsWith('/api/admin/')) return handleAdmin(request, env, { requestId });
   if (pathname.startsWith('/api/pilot/')) return handlePilot(request, env);
@@ -52,25 +52,27 @@ export default {
   async fetch(request, env) {
     const requestId = crypto.randomUUID();
     const start = Date.now();
-    let response;
+    let response = null;
     try { response = await route(request, env, requestId); }
     catch { response = Response.json({ status: 'service_unavailable' }, { status: 503, headers: privateHeaders }); }
     operationalLog('http_request', { requestId, route: routeLabel(new URL(request.url).pathname),
-      outcome: response.status >= 500 ? 'error' : response.status >= 400 ? 'denied' : 'ok',
+      outcome: httpOutcome(response.status),
       httpStatus: response.status, durationMs: Date.now() - start });
     const headers = new Headers(response.headers); headers.set('X-Request-ID', requestId);
     return new Response(response.body, { status: response.status, headers });
   },
   scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => {
-      const start = Date.now();
-      try {
-        const result = await runHostedSchedule(env);
-        operationalLog('hosted_schedule', { outcome: result.status === 'check_failed' ? 'attention' : result.status === 'idle' ? 'idle' : 'ok', durationMs: Date.now() - start });
-      } catch {
-        operationalLog('hosted_schedule', { outcome: 'error', durationMs: Date.now() - start });
-        throw new Error('hosted_schedule_unavailable');
-      }
-    })());
+    ctx.waitUntil(observeSchedule(env));
   },
 };
+
+export async function observeSchedule(env, run = runHostedSchedule) {
+  const start = Date.now();
+  try {
+    const result = await run(env);
+    operationalLog('hosted_schedule', { outcome: runnerOutcome(result.status), durationMs: Date.now() - start });
+  } catch {
+    operationalLog('hosted_schedule', { outcome: 'error', durationMs: Date.now() - start });
+    throw new Error('hosted_schedule_unavailable');
+  }
+}

@@ -12,3 +12,17 @@ export function operationalLog(event, fields = {}, write = line => console.log(l
   if (['admin', 'parent', 'collection', 'discovery', 'delivery', 'status', 'asset', 'other'].includes(fields.route)) record.route = fields.route;
   write(JSON.stringify(record));
 }
+
+// Only successful completion or idle work is healthy. Unknown runner states
+// require attention rather than silently turning into a successful event.
+export function runnerOutcome(status) {
+  if (status === 'idle') return 'idle';
+  if (['recorded', 'sent'].includes(status)) return 'ok';
+  return 'attention';
+}
+
+export function httpOutcome(status) {
+  if (status >= 500) return 'error';
+  if (status >= 400) return 'denied';
+  return 'ok';
+}

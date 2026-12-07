@@ -12,7 +12,7 @@ const stamp = new Date(now).toISOString();
 const origin = 'https://pilot.example';
 const issuer = 'https://example.cloudflareaccess.com';
 const keys = await generateKeyPair('RS256');
-async function token({ subject = 'operator', email = 'operator@example.com', audience = 'pilot', key = keys.privateKey } = {}) {
+function token({ subject = 'operator', email = 'operator@example.com', audience = 'pilot', key = keys.privateKey } = {}) {
   return new SignJWT({ email }).setProtectedHeader({ alg: 'RS256' }).setSubject(subject).setIssuer(issuer)
     .setAudience(audience).setIssuedAt(now / 1000).setExpirationTime(now / 1000 + 3600).sign(key);
 }
@@ -37,13 +37,13 @@ async function environment() {
   }
   sqlite.prepare('INSERT INTO pilot_admins VALUES (?,?,?,?,NULL)').run(issuer, 'operator', 'operator@example.com', stamp);
   const statement = (sql, args = []) => ({ bind: (...values) => statement(sql, values),
-    all: async () => ({ results: sqlite.prepare(sql).all(...args) }), run: async () => sqlite.prepare(sql).run(...args) });
+    all: () => Promise.resolve({ results: sqlite.prepare(sql).all(...args) }), run: () => Promise.resolve(sqlite.prepare(sql).run(...args)) });
   return { sqlite, ADMIN_ENABLED: 'true', APP_ORIGIN: origin, ACCESS_TEAM_DOMAIN: 'example.cloudflareaccess.com', ACCESS_AUD: 'pilot', DB: { prepare: sql => statement(sql) } };
 }
 async function call(env, section, { jwt, method = 'GET', headers = {} } = {}) {
   return handleAdmin(new Request(`${origin}/api/admin/${section}`, { method,
     headers: { 'Cf-Access-Jwt-Assertion': jwt ?? await token(), ...headers } }), env,
-  { keySet: keys.publicKey, now, log: () => {} });
+  { keySet: keys.publicKey, now, log: () => undefined });
 }
 
 test('admin grants require verified issuer, subject and email; parent membership and bearer tokens grant nothing', async () => {

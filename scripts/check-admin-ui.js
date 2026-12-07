@@ -21,14 +21,18 @@ try {
     deliveries: [{ familyId: 'family-one', childId: 'child-one', childName: 'Synthetic Child', date: '2026-12-06', state: 'sent', attempts: 1, updatedAt: stamp, reason: null, messageId: 'synthetic-message-'.repeat(9) }],
     audit: [{ id: 'audit-one', action: 'admin.users.read', createdAt: stamp, requestId: 'request-one' }],
   };
+  const assets = {
+    '/admin': { contentType: 'text/html', body: adminHtml },
+    '/admin.css': { contentType: 'text/css', body: adminCss },
+    '/admin.js': { contentType: 'text/javascript', body: `(${adminClient.toString()})();` },
+  };
   await page.route('**/*', async route => {
     const request = route.request(); const url = new URL(request.url());
     assert.equal(url.origin, origin, 'no external assets or school portals');
     assert.equal(request.method(), 'GET', 'the dashboard never mutates accounts, settings or records');
-    if (url.pathname === '/admin') return route.fulfill({ contentType: 'text/html', body: adminHtml });
-    if (url.pathname === '/admin.css') return route.fulfill({ contentType: 'text/css', body: adminCss });
-    if (url.pathname === '/admin.js') return route.fulfill({ contentType: 'text/javascript', body: `(${adminClient.toString()})();` });
+    if (assets[url.pathname]) return route.fulfill(assets[url.pathname]);
     assert.ok(url.pathname.startsWith('/api/admin/'));
+    assert.equal(request.headers()['x-requested-with'], 'XMLHttpRequest', 'Access must return 401 rather than redirect an expired AJAX session');
     requests.push(url);
     const path = url.pathname.split('/').at(-1);
     if (mode === 'denied' || mode === 'expired') return route.fulfill({ status: mode === 'denied' ? 403 : 401,
@@ -62,7 +66,7 @@ try {
   await page.getByText('Showing family family-one', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.locator('#view-connections').getByRole('heading', { name: 'The Source', exact: true }).waitFor();
-  assert.equal(requests.filter(url => url.pathname.endsWith('/connections')).at(-1).searchParams.get('familyId'), 'family-one');
+  assert.equal(requests.findLast(url => url.pathname.endsWith('/connections')).searchParams.get('familyId'), 'family-one');
   assert.match(await page.locator('#view-connections').innerText(), /Not available/);
   await page.getByRole('button', { name: 'Check history', exact: true }).click();
   await page.locator('#view-checks').getByRole('heading', { name: 'Synthetic Child', exact: true }).waitFor();
@@ -80,7 +84,7 @@ try {
   await page.screenshot({ path: join(preview, 'desktop.png'), fullPage: true });
   await page.getByRole('button', { name: 'Admin access history', exact: true }).click();
   await page.locator('#view-audit').getByText('request-one', { exact: true }).waitFor();
-  assert.equal(requests.filter(url => url.pathname.endsWith('/audit')).at(-1).searchParams.has('familyId'), false, 'global audit requests must not carry the active family filter');
+  assert.equal(requests.findLast(url => url.pathname.endsWith('/audit')).searchParams.has('familyId'), false, 'global audit requests must not carry the active family filter');
   assert.equal(await page.locator('#family-filter').isHidden(), true, 'global history cannot show a family-scoped banner');
   await page.getByText('Global history across all families. The family filter does not apply.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
@@ -103,7 +107,14 @@ try {
   const before = requests.length; await page.reload();
   await page.getByText('Administrator access is required.', { exact: false }).waitFor();
   assert.deepEqual(requests.slice(before).map(url => url.pathname), ['/api/admin/session'], 'denied users never request operational data');
-  mode = 'expired'; await page.reload();
+  mode = 'normal'; await page.reload();
+  await users.getByRole('heading', { name: data.users[0].email, exact: true }).waitFor();
+  mode = 'expired';
+  await page.getByRole('button', { name: 'Refresh overview', exact: true }).click();
+  await page.getByText('Your sign-in has expired.', { exact: false }).waitFor();
+  assert.equal(await page.locator('#admin-content').isHidden(), true);
+  assert.equal(await page.locator('.record').count(), 0, 'expiry during refresh clears previously loaded data');
+  await page.reload();
   await page.getByText('Your sign-in has expired.', { exact: false }).waitFor();
   assert.deepEqual(errors, []);
   console.log(`Admin UI passed: read-only requests, access denial/revocation, phone/desktop, pagination, family filters, unavailable reads and request races. Synthetic preview: ${preview}`);
